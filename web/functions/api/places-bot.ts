@@ -421,11 +421,12 @@ async function setCommands(env: Env) {
 }
 
 // Учёт пользователей: человек под шифром (как в голосах) → лист «Пользователи». Идёт в фоне и не задерживает ответ.
+// chat — номер чата для рассылки; в личке с ботом он совпадает с id человека. Хранится только в таблице.
 async function seen(env: Env, user: TgUser, lang: Lang, source: string) {
   await fetch(env.PLACES_SCRIPT_URL!, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({secret: env.PLACES_SECRET, action: 'seen', uid: await uidOf(env, user), lang, source}),
+    body: JSON.stringify({secret: env.PLACES_SECRET, action: 'seen', uid: await uidOf(env, user), lang, source, chat: String(user.id)}),
     redirect: 'follow',
   }).catch(() => {})
 }

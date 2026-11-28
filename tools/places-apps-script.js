@@ -18,7 +18,8 @@
  *   POST {secret, action:'vote', place, uid, v, toggle}   v = 1 (лайк), -1 (дизлайк), 0 (снять голос);
  *        toggle: true — повторный голос тем же знаком снимает голос
  *   POST {secret, action:'suggest', city, name, description, category, link, location, contact}
- *   POST {secret, action:'seen', uid, lang, source}   учёт пользователей бота (лист «Пользователи», создаётся сам)
+ *   POST {secret, action:'seen', uid, lang, source, chat}   учёт пользователей бота (лист «Пользователи», создаётся сам);
+ *        chat — номер чата для рассылки (хранится только в таблице)
  *   GET  ?action=quiz&secret=…          вопросы викторины со статусом «Опубликовано» (лист «Викторина»), с ответами — только с паролем
  *   GET  ?action=quiztop                топ-10 рейтинга викторины по режимам (ники только тех, кто сам поставил галочку)
  *   POST {secret, action:'quizscore', uid, nick, mode, score, ms, show}   лучший результат игрока в рейтинг
@@ -27,6 +28,11 @@
  *        (лист «Викторина: статистика», создаётся сам)
  *
  * Бот берёт ?action=places — только «Опубликовано» (с 26.11.2026); &all=1 больше никто не использует.
+ *
+ * Рассылка всем пользователям бота: меню таблицы «Бот» (появляется после обновления страницы).
+ *   Один раз: «Свойства скрипта» → свойство BOT_TOKEN = токен бота из @BotFather (тот же, что PLACES_BOT_TOKEN).
+ *   Текст и кнопка — на листе «Рассылка» (создаётся сам). Одно и то же сообщение человеку дважды не уходит:
+ *   повторный запуск с тем же текстом только дошлёт тем, кому ещё не отправлено.
  *
  * Автодата: когда в листе «Места» у строки появляются ID и Название, а «Добавлено» пустое,
  * onEdit сам ставит сегодняшнюю дату. Работает сразу после сохранения скрипта — развёртывание не нужно.
@@ -40,6 +46,9 @@ const USERS = 'Пользователи'
 const QUIZ = 'Викторина'
 const QUIZ_STATS = 'Викторина: статистика'
 const QUIZ_TOP = 'Викторина: рейтинг'
+const MAILING = 'Рассылка'
+const U_CHAT = 7 // лист «Пользователи»: столбец G — номер чата
+const U_MAIL = 10 // столбец J — какая рассылка дошла (H–I заняты сводкой)
 
 const json = (obj) => ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON)
 const secret = () => PropertiesService.getScriptProperties().getProperty('SECRET') || ''
@@ -304,6 +313,13 @@ function usersSheet(ss) {
   return sh
 }
 
+// Заголовки столбцов для рассылки на листе, созданном раньше.
+function usersHeads(sh) {
+  sh.getRange(1, U_CHAT).setValue('Чат (для рассылки)').setFontWeight('bold')
+  sh.getRange(1, U_MAIL).setValue('Рассылка').setFontWeight('bold')
+  sh.getRange(2, U_CHAT, sh.getMaxRows() - 1, 1).setNumberFormat('@')
+}
+
 function seen(data) {
   const uid = clip(data.uid, 80)
   if (!uid) return {error: 'no uid'}
@@ -312,6 +328,8 @@ function seen(data) {
   lock.waitLock(20000)
   try {
     const sh = usersSheet(ss)
+    const chat = /^\d{1,15}$/.test(String(data.chat || '')) ? String(data.chat) : ''
+    if (chat && !sh.getRange(1, U_CHAT).getValue()) usersHeads(sh)
     const n = Math.max(sh.getLastRow() - 1, 0)
     const ids = n ? sh.getRange(2, 1, n, 1).getValues().map((r) => String(r[0])) : []
     const row = ids.indexOf(uid)
@@ -320,12 +338,14 @@ function seen(data) {
       // строка сразу после последнего пользователя (сводка справа не мешает)
       const at = ids.filter(Boolean).length + 2
       sh.getRange(at, 1, 1, 6).setValues([[uid, clip(data.lang, 5), now, now, 1, clip(data.source, 20) || 'Telegram']])
+      if (chat) sh.getRange(at, U_CHAT).setValue(chat)
       return {ok: true, new: true}
     }
     const r = row + 2
     const count = Number(sh.getRange(r, 5).getValue()) || 0
     sh.getRange(r, 2).setValue(clip(data.lang, 5))
     sh.getRange(r, 4, 1, 2).setValues([[now, count + 1]])
+    if (chat) sh.getRange(r, U_CHAT).setValue(chat)
     return {ok: true, new: false}
   } finally {
     lock.releaseLock()
@@ -346,4 +366,136 @@ function doPost(e) {
   if (data.action === 'quizstat') return json(quizStat(data))
   if (data.action === 'quizscore') return json(quizScore(data))
   return json({error: 'unknown action'})
+}
+
+// ——— Рассылка ———
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Бот')
+    .addItem('Рассылка: открыть лист', 'mailingOpen')
+    .addItem('Рассылка: проверить на себе', 'mailingTest')
+    .addItem('Рассылка: отправить всем', 'mailingSend')
+    .addToUi()
+}
+
+function mailingSheet() {
+  const ss = SpreadsheetApp.getActive()
+  let sh = ss.getSheetByName(MAILING)
+  if (sh) return sh
+  sh = ss.insertSheet(MAILING)
+  sh.getRange(1, 1, 7, 2).setValues([
+    ['Что', 'Значение'],
+    ['Текст сообщения', 'Новое в боте — викторина «Насколько ты знаешь Узбекистан?» 🎯\n\n10 вопросов, два режима: «Турист» и «Местный». Проверь себя и вызови друзей!'],
+    ['Кнопка: надпись', '🎯 Пройти викторину'],
+    ['Кнопка: ссылка', 'https://t.me/w2uz_bot?start=quiz'],
+    ['Тест: номер чата', ''],
+    ['Итог последней отправки', ''],
+    ['Подсказка', 'Кнопку можно убрать — оставьте надпись пустой. Тест уходит в чат из строки 5; если она пустая — тому, кто последним писал боту (напишите ему сами прямо перед тестом).'],
+  ])
+  sh.getRange('A1:B1').setFontWeight('bold')
+  sh.setColumnWidth(1, 190); sh.setColumnWidth(2, 560)
+  sh.getRange('B2:B7').setWrap(true)
+  sh.getRange('B5').setNumberFormat('@')
+  return sh
+}
+
+function mailingOpen() {
+  SpreadsheetApp.getActive().setActiveSheet(mailingSheet())
+}
+
+function mailingMessage() {
+  const sh = mailingSheet()
+  const v = sh.getRange(2, 2, 4, 1).getValues().map((r) => String(r[0]).trim())
+  const msg = {text: v[0], button: v[1], url: v[2], test: v[3]}
+  if (!msg.text) throw new Error('На листе «Рассылка» пустой текст сообщения.')
+  if (msg.text.length > 4000) throw new Error('Текст длиннее 4000 знаков — Telegram такое не пропустит.')
+  if (msg.button && !/^https:\/\//.test(msg.url)) throw new Error('У кнопки должна быть ссылка, начинающаяся с https://')
+  // «отпечаток» сообщения: по нему видно, кому это сообщение уже ушло
+  const raw = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, msg.text + '|' + msg.button + '|' + msg.url, Utilities.Charset.UTF_8)
+  msg.key = raw.slice(0, 4).map((b) => ((b + 256) % 256).toString(16).padStart(2, '0')).join('')
+  return msg
+}
+
+// Отправка одного сообщения. Возвращает 'ok', 'gone' (человек заблокировал бота) или текст ошибки.
+function mailingPost(chat, msg) {
+  const token = PropertiesService.getScriptProperties().getProperty('BOT_TOKEN')
+  if (!token) throw new Error('Нет свойства скрипта BOT_TOKEN (Настройки проекта → Свойства скрипта).')
+  const body = {chat_id: chat, text: msg.text, link_preview_options: {is_disabled: true}}
+  if (msg.button) body.reply_markup = {inline_keyboard: [[{text: msg.button, url: msg.url}]]}
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const r = UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
+      method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true,
+    })
+    const code = r.getResponseCode()
+    if (code === 200) return 'ok'
+    let d = {}
+    try { d = JSON.parse(r.getContentText()) } catch (e) {}
+    if (code === 429) { Utilities.sleep(((d.parameters && d.parameters.retry_after) || 3) * 1000); continue }
+    const why = String(d.description || '')
+    if (code === 403 || /chat not found|user is deactivated/i.test(why)) return 'gone'
+    if (code === 401 || code === 404) throw new Error('Telegram не принял токен — проверьте свойство BOT_TOKEN.')
+    return why || String(code)
+  }
+  return 'слишком часто'
+}
+
+function mailingTest() {
+  const ui = SpreadsheetApp.getUi()
+  const msg = mailingMessage()
+  let chat = msg.test
+  if (!chat) {
+    const us = SpreadsheetApp.getActive().getSheetByName(USERS)
+    const n = us ? Math.max(us.getLastRow() - 1, 0) : 0
+    const rows = n ? us.getRange(2, 1, n, U_CHAT).getValues().filter((r) => r[U_CHAT - 1]) : []
+    rows.sort((a, b) => new Date(b[3]) - new Date(a[3]))
+    if (!rows.length) return ui.alert('Пока нет ни одного номера чата. Напишите боту что-нибудь и попробуйте снова через минуту.')
+    chat = String(rows[0][U_CHAT - 1])
+  }
+  const res = mailingPost(chat, msg)
+  ui.alert(res === 'ok' ? 'Тест отправлен. Проверьте Telegram.' : 'Не отправилось: ' + res)
+}
+
+function mailingSend() {
+  const ui = SpreadsheetApp.getUi()
+  const msg = mailingMessage()
+  const ss = SpreadsheetApp.getActive()
+  const us = ss.getSheetByName(USERS)
+  const n = us ? Math.max(us.getLastRow() - 1, 0) : 0
+  if (!n) return ui.alert('На листе «Пользователи» пусто.')
+  if (!us.getRange(1, U_CHAT).getValue()) usersHeads(us)
+  const data = us.getRange(2, 1, n, U_MAIL).getValues()
+  const todo = []
+  let noChat = 0, done = 0
+  data.forEach((r, i) => {
+    if (!r[0]) return
+    const chat = String(r[U_CHAT - 1] || '')
+    const mark = String(r[U_MAIL - 1] || '')
+    if (!chat) noChat++
+    else if (mark.indexOf(msg.key) >= 0) done++
+    else todo.push({row: i + 2, chat})
+  })
+  if (!todo.length) return ui.alert('Отправлять некому. Этот текст уже ушёл (или человек заблокировал бота): ' + done + '. Без номера чата: ' + noChat + '.')
+  const ok = ui.alert('Рассылка',
+    'Отправить сообщение ' + todo.length + ' пользователям?' + (done ? '\nУже получили этот текст: ' + done + '.' : '') +
+    (noChat ? '\nБез номера чата (не получат): ' + noChat + '.' : '') + '\n\nОтменить отправку будет нельзя.',
+    ui.ButtonSet.YES_NO)
+  if (ok !== ui.Button.YES) return
+  const start = Date.now()
+  let sent = 0, gone = 0, failed = 0, left = 0
+  for (let i = 0; i < todo.length; i++) {
+    if (Date.now() - start > 5 * 60 * 1000) { left = todo.length - i; break } // у Google лимит 6 минут на запуск
+    const res = mailingPost(todo[i].chat, msg)
+    const cell = us.getRange(todo[i].row, U_MAIL)
+    const stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd.MM.yyyy HH:mm')
+    if (res === 'ok') { sent++; cell.setValue(stamp + ' ✓ ' + msg.key) }
+    else if (res === 'gone') { gone++; cell.setValue(stamp + ' ✗ заблокировал ' + msg.key) }
+    else { failed++; cell.setValue(stamp + ' ошибка: ' + res) }
+    if (failed >= 3 && sent === 0) { left = todo.length - i - 1; break } // ошибка в самом сообщении — не мучаем остальных
+    Utilities.sleep(40) // не больше ~25 сообщений в секунду
+  }
+  const sum = 'Отправлено: ' + sent + '. Заблокировали бота: ' + gone + '. Ошибки: ' + failed + '.' +
+    (failed >= 3 && sent === 0 ? ' Остановлено: Telegram не принимает сообщение — посмотрите текст ошибки в столбце «Рассылка» листа «Пользователи».' :
+      left ? ' Не успели: ' + left + ' — запустите «отправить всем» ещё раз, продолжит с того же места.' : '')
+  mailingSheet().getRange(6, 2).setValue(Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd.MM.yyyy HH:mm') + ' — ' + sum)
+  ui.alert(sum)
 }
