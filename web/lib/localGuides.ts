@@ -1,5 +1,6 @@
 import type {Lang} from './i18n'
 import type {Guide, GuideItem} from './types'
+import {tashkentGuides} from './tashkentGuides'
 
 // Подборки, которые лежат прямо в коде (фото в public/guides/...), на трёх языках.
 // Позже их можно перенести в Sanity: подборка с тем же городом и адресом заменит эту.
@@ -495,5 +496,6 @@ export function localGuides(lang: Lang): Guide[] {
     },
     ...EAT.map((e) => eatGuide(e, lang)),
     biennaleGuide(lang),
+    ...tashkentGuides(lang),
   ]
 }

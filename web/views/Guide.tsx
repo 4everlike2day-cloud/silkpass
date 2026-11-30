@@ -3,20 +3,65 @@ import {notFound} from 'next/navigation'
 import {getCities, getGuides, pad} from '@/lib/data'
 import GuideMap from '@/components/GuideMap'
 import Lightbox from '@/components/Lightbox'
-import {href, t, type Lang} from '@/lib/i18n'
+import {href, LANGS, t, type Lang} from '@/lib/i18n'
 import {sanityImg} from '@/lib/img'
+import type {Guide} from '@/lib/types'
 
 // Подборки по городам: welcome2.uz/<город>/<подборка>. Создаются в Sanity, тип «Подборка».
-export async function guideParams() {
-  const guides = await getGuides()
+export async function guideParams(lang: Lang = 'en') {
+  // Только подборки, у которых есть текст на этом языке (новые подборки могут быть без узбекской версии).
+  const guides = await getGuides(lang)
   // Статическому экспорту нужен хотя бы один адрес; пока подборок нет, отдаём служебную заглушку.
   if (guides.length === 0) return [{city: '_', guide: '_'}]
   return guides.map((g) => ({city: g.citySlug, guide: g.slug}))
 }
+
+const SITE = 'https://welcome2.uz'
+
 export async function guideMeta(lang: Lang, city: string, guide: string) {
   const g = (await getGuides(lang)).find((x) => x.citySlug === city && x.slug === guide)
-  return g ? {title: g.title, description: g.summary || undefined} : {robots: {index: false}}
+  if (!g) return {robots: {index: false}}
+  const path = `/${city}/${guide}`
+  // hreflang — только на те языки, где подборка есть.
+  const has = await Promise.all(LANGS.map(async (l) => ((await getGuides(l)).some((x) => x.citySlug === city && x.slug === guide) ? l : null)))
+  const langs = has.filter((l): l is Lang => !!l)
+  const languages: Record<string, string> = Object.fromEntries(langs.map((l) => [l, href(l, path)]))
+  languages['x-default'] = href(langs.includes('en') ? 'en' : langs[0], path)
+  const title = g.seoTitle || g.title
+  const description = g.summary || undefined
+  const image = g.cover?.url || g.items.find((it) => it.image || it.images?.length)?.image?.url || undefined
+  return {
+    title,
+    description,
+    alternates: {canonical: href(lang, path), languages},
+    openGraph: {title, description, url: href(lang, path), type: 'article', ...(image ? {images: [image]} : {})},
+  }
 }
+
+// Структурированные данные: хлебные крошки, список мест (если есть карточки) и частые вопросы.
+function guideLd(lang: Lang, g: Guide, cityName: string) {
+  const url = SITE + href(lang, `/${g.citySlug}/${g.slug}`)
+  const graph: object[] = [
+    {'@type': 'BreadcrumbList', itemListElement: [
+      {'@type': 'ListItem', position: 1, name: 'Welcome 2 UZ', item: SITE + href(lang, '/')},
+      {'@type': 'ListItem', position: 2, name: cityName, item: SITE + href(lang, `/${g.citySlug}`)},
+      {'@type': 'ListItem', position: 3, name: g.title, item: url},
+    ]},
+  ]
+  if (g.items.length) {
+    graph.push({'@type': 'ItemList', name: g.title, url, numberOfItems: g.items.length, itemListElement: g.items.map((it, i) => {
+      const img = it.images?.[0]?.url || it.image?.url
+      return {'@type': 'ListItem', position: i + 1, item: {'@type': 'TouristAttraction', name: it.title,
+        ...(it.text ? {description: it.text.slice(0, 300)} : {}),
+        ...(img ? {image: img.startsWith('http') ? img : SITE + img} : {}),
+        ...(it.lat != null && it.lon != null ? {geo: {'@type': 'GeoCoordinates', latitude: it.lat, longitude: it.lon}} : {})}}
+    })})
+  }
+  if (g.faq?.length) graph.push({'@type': 'FAQPage', mainEntity: g.faq.map((f) => ({'@type': 'Question', name: f.q, acceptedAnswer: {'@type': 'Answer', text: f.a}}))})
+  return {'@context': 'https://schema.org', '@graph': graph}
+}
+
+const FAQ_TITLE: Record<Lang, string> = {en: 'Questions and answers', ru: 'Частые вопросы', uz: 'Savol-javoblar'}
 
 // Ссылки в тексте в виде [текст](https://...)
 function withLinks(text: string) {
@@ -124,6 +169,22 @@ export default async function GuidePage({lang, citySlug, slug}: {lang: Lang; cit
         </section>
       )}
 
+      {g.faq && g.faq.length > 0 && (
+        <section id="faq">
+          <div className="wrap">
+            <h2>{FAQ_TITLE[lang]}</h2>
+            <div className="prose" style={{marginTop: 16}}>
+              {g.faq.map((f, i) => (
+                <details key={i} open={i === 0} style={{marginTop: 12}}>
+                  <summary><b>{f.q}</b></summary>
+                  <p className="muted" style={{marginTop: 8}}>{f.a}{f.link && <> <Link prefetch={false} href={href(lang, f.link.path)}>{f.link.label}</Link></>}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       {g.cta && (
         <section>
           <div className="wrap">
@@ -155,6 +216,7 @@ export default async function GuidePage({lang, citySlug, slug}: {lang: Lang; cit
       )}
 
       <Lightbox labels={LB[lang]} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{__html: JSON.stringify(guideLd(lang, g, c.name)).replace(/</g, '\\u003c')}} />
 
       <section>
         <div className="wrap" style={{display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center'}}>

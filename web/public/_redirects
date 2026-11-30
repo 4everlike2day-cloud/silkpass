@@ -1,0 +1,5 @@
+# Cloudflare Pages: временные переадресации (302) для страниц, у которых пока нет узбекской версии.
+# Когда появится узбекский текст (после проверки носителем) — удалите строку.
+/uz/quiz             /ru/quiz             302
+/uz/tashkent/one-day /ru/tashkent/one-day 302
+/uz/tashkent/kids    /ru/tashkent/kids    302
