@@ -3,6 +3,7 @@
 // Путь пользователя: /start → язык → город → категория или 🏆 Топ → места (с фото, если есть) и кнопками 👍 / 👎.
 // Любой текст, который не команда, — поиск места по названию и описанию во всех городах.
 // Ссылка t.me/w2uz_bot?start=p_T001 (кнопка «Оценить в Telegram» на сайте) сразу открывает место T001.
+// Карта: кнопка «🗺 Карта», команда /map или ссылка t.me/w2uz_bot?start=map (map_T002 — сразу место) — Mini App welcome2.uz/map.
 // Викторина: кнопка «🎯 Викторина», команда /quiz или ссылка t.me/w2uz_bot?start=quiz (quiz_ru, quiz_ch_en …)
 // присылают кнопку, которая открывает страницу welcome2.uz/quiz внутри Telegram (Mini App).
 // Голоса пишутся в таблицу через веб-приложение Apps Script (tools/places-apps-script.js):
@@ -34,6 +35,7 @@ const LANGS: Lang[] = ['en', 'ru', 'uz']
 const SITE: Record<Lang, string> = {en: 'https://welcome2.uz', ru: 'https://welcome2.uz/ru', uz: 'https://welcome2.uz/uz'}
 // Викторины на узбекском пока нет: узбекскоязычным открываем русскую версию.
 const QUIZ_URL: Record<Lang, string> = {en: 'https://welcome2.uz/quiz', ru: 'https://welcome2.uz/ru/quiz', uz: 'https://welcome2.uz/ru/quiz'}
+const MAP_URL: Record<Lang, string> = {en: 'https://welcome2.uz/map', ru: 'https://welcome2.uz/ru/map', uz: 'https://welcome2.uz/ru/map'}
 
 // Города: порядок кнопок, значок, перевод. Название в таблице — русское.
 // Места из городов, которых нет в этом списке, бот не показывает (пустой город = Ташкент).
@@ -116,26 +118,33 @@ const T = {
   },
   quizChallenge: {en: '⚔️ A friend challenged you! Can you beat their score?', ru: '⚔️ Друг бросил вам вызов! Сможете набрать больше?', uz: "⚔️ Do'stingiz sizni bellashuvga chaqirdi!"},
   quizBtn: {en: '▶️ Start the quiz', ru: '▶️ Начать викторину', uz: '▶️ Viktorinani boshlash'},
+  map: {
+    en: '🗺 <b>Map & nearby</b>\n\nAll places on one map. Tap «Where am I?» to see what is near you, how far it is on foot and how to get there. Your location stays on your phone.',
+    ru: '🗺 <b>Карта и рядом</b>\n\nВсе места на одной карте. Нажмите «Где я?» — и увидите, что рядом, сколько идти пешком и как дойти. Геопозиция остаётся на вашем телефоне.',
+    uz: "🗺 <b>Xarita va yaqin joylar</b>\n\nBarcha joylar bitta xaritada. Xarita hozircha rus tilida.",
+  },
+  mapBtn: {en: '🗺 Open the map', ru: '🗺 Открыть карту', uz: '🗺 Xaritani ochish'},
 }
 const COMMANDS: Record<Lang, {command: string; description: string}[]> = {
-  en: [{command: 'places', description: 'Cities and places'}, {command: 'quiz', description: 'Quiz: how well do you know Uzbekistan?'}, {command: 'lang', description: 'Change language'}, {command: 'help', description: 'How it works'}, {command: 'site', description: 'All places and ratings'}],
-  ru: [{command: 'places', description: 'Города и места'}, {command: 'quiz', description: 'Викторина: насколько ты знаешь Узбекистан?'}, {command: 'lang', description: 'Сменить язык'}, {command: 'help', description: 'Как это работает'}, {command: 'site', description: 'Все места и рейтинг'}],
-  uz: [{command: 'places', description: 'Shaharlar va joylar'}, {command: 'quiz', description: "Viktorina: O'zbekistonni qanchalik bilasiz?"}, {command: 'lang', description: "Tilni o'zgartirish"}, {command: 'help', description: 'Qanday ishlaydi'}, {command: 'site', description: 'Barcha joylar va reyting'}],
+  en: [{command: 'places', description: 'Cities and places'}, {command: 'map', description: 'Map: what is near me'}, {command: 'quiz', description: 'Quiz: how well do you know Uzbekistan?'}, {command: 'lang', description: 'Change language'}, {command: 'help', description: 'How it works'}, {command: 'site', description: 'All places and ratings'}],
+  ru: [{command: 'places', description: 'Города и места'}, {command: 'map', description: 'Карта: что рядом'}, {command: 'quiz', description: 'Викторина: насколько ты знаешь Узбекистан?'}, {command: 'lang', description: 'Сменить язык'}, {command: 'help', description: 'Как это работает'}, {command: 'site', description: 'Все места и рейтинг'}],
+  uz: [{command: 'places', description: 'Shaharlar va joylar'}, {command: 'map', description: 'Xarita: yaqin joylar'}, {command: 'quiz', description: "Viktorina: O'zbekistonni qanchalik bilasiz?"}, {command: 'lang', description: "Tilni o'zgartirish"}, {command: 'help', description: 'Qanday ishlaydi'}, {command: 'site', description: 'Barcha joylar va reyting'}],
 }
 
 // Постоянные кнопки под полем ввода, чтобы не набирать команды. Нажатие приходит как обычный текст:
 // по надписи узнаём и действие, и язык (бот не хранит выбранный язык, а у кнопок он свой).
-type KbAction = 'cities' | 'quiz' | 'search' | 'site' | 'lang' | 'help'
+type KbAction = 'cities' | 'map' | 'quiz' | 'search' | 'site' | 'lang' | 'help'
 const KB: Record<KbAction, Record<Lang, string>> = {
   cities: {en: '🏙 Cities', ru: '🏙 Города', uz: '🏙 Shaharlar'},
   quiz: {en: '🎯 Quiz', ru: '🎯 Викторина', uz: '🎯 Viktorina'},
+  map: {en: '🗺 Map', ru: '🗺 Карта', uz: '🗺 Xarita'},
   search: {en: '🔎 Search', ru: '🔎 Поиск', uz: '🔎 Qidirish'},
   site: {en: '🌍 Website', ru: '🌍 Сайт', uz: '🌍 Sayt'},
   lang: {en: '🌐 Language', ru: '🌐 Язык', uz: '🌐 Til'},
   help: {en: '❓ Help', ru: '❓ Помощь', uz: '❓ Yordam'},
 }
 const replyKb = (l: Lang) => ({
-  keyboard: [[{text: KB.cities[l]}, {text: KB.quiz[l]}], [{text: KB.search[l]}, {text: KB.site[l]}], [{text: KB.lang[l]}, {text: KB.help[l]}]],
+  keyboard: [[{text: KB.cities[l]}, {text: KB.map[l]}], [{text: KB.quiz[l]}, {text: KB.search[l]}], [{text: KB.site[l]}, {text: KB.lang[l]}, {text: KB.help[l]}]],
   resize_keyboard: true,
   is_persistent: true,
   input_field_placeholder: T.placeholder[l],
@@ -411,6 +420,18 @@ async function quiz(env: Env, chat: number, l: Lang, challenge = false) {
   })
 }
 
+// Карта мест (Mini App welcome2.uz/map). place — открыть сразу это место (ссылка t.me/w2uz_bot?start=map_T002).
+async function openMap(env: Env, chat: number, l: Lang, place = '') {
+  const q = new URLSearchParams({src: 'bot'})
+  if (/^[A-Z]{1,3}\d{3}$/.test(place)) q.set('p', place)
+  await tg(env, 'sendMessage', {
+    chat_id: chat,
+    parse_mode: 'HTML',
+    text: T.map[l],
+    reply_markup: {inline_keyboard: [[{text: T.mapBtn[l], web_app: {url: `${MAP_URL[l]}?${q}`}}]]},
+  })
+}
+
 // Меню команд бота на трёх языках. Ставится при /start, повторный вызов ничего не ломает.
 async function setCommands(env: Env) {
   await Promise.all([
@@ -460,6 +481,12 @@ export const onRequestPost = async ({request, env, waitUntil}: {request: Request
         await quiz(env, chat, l, payload.startsWith('quiz_ch'))
       } else if (btn?.[0] === 'quiz' || cmd === '/quiz') {
         await quiz(env, chat, l)
+      } else if (payload === 'map' || payload.startsWith('map_')) {
+        // t.me/w2uz_bot?start=map или map_T002 (сразу это место)
+        await setCommands(env)
+        await openMap(env, chat, l, payload.slice(4))
+      } else if (btn?.[0] === 'map' || cmd === '/map') {
+        await openMap(env, chat, l)
       } else if (btn?.[0] === 'cities') {
         await cities(env, chat, await load(env), l)
       } else if (btn?.[0] === 'search') {
@@ -533,7 +560,7 @@ export const onRequestPost = async ({request, env, waitUntil}: {request: Request
   const who = u.message?.chat.type === 'private' ? u.message.from : u.callback_query?.from
   if (who) {
     const t = (u.message?.text || '').trim()
-    const source = /^\/start\s+p_/.test(t) ? 'сайт' : /^\/start\s+quiz/.test(t) ? 'викторина' : 'Telegram'
+    const source = /^\/start\s+p_/.test(t) ? 'сайт' : /^\/start\s+quiz/.test(t) ? 'викторина' : /^\/start\s+map/.test(t) ? 'карта' : 'Telegram'
     waitUntil(seen(env, who, l, source))
   }
   return new Response('ok')

@@ -1,5 +1,6 @@
 // Cloudflare Pages Function: /api/places
 // GET  /api/places?city=tashkent  — опубликованные места города для сайта (кэш 10 минут).
+// GET  /api/places?city=all       — все опубликованные места с координатами для карты /map (без гидов, кэш 10 минут).
 // POST /api/places                — форма «Предложить место»: строка на лист «Предложения» и уведомление в Telegram.
 // Данные — из Google-таблицы «Узбекистан: что посмотреть» через веб-приложение Apps Script (tools/places-apps-script.js).
 //
@@ -9,9 +10,23 @@
 //   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID  куда прислать уведомление о новом предложении (бот заказов)
 
 type Env = {PLACES_SCRIPT_URL?: string; PLACES_SECRET?: string; TELEGRAM_BOT_TOKEN?: string; TELEGRAM_CHAT_ID?: string}
-type Place = {id: string; city?: string; name: string; description: string; category: string; link: string; location: string; photo?: string; likes: number; dislikes: number}
+type Branch = {name: string; lat: number; lng: number}
+type Place = {
+  id: string; city?: string; name: string; description: string; category: string; link: string; location: string; photo?: string
+  likes: number; dislikes: number; lat?: number | null; lng?: number | null; branches?: Branch[]
+}
 
 const CITY: Record<string, string> = {tashkent: 'Ташкент', samarkand: 'Самарканд', bukhara: 'Бухара', khiva: 'Хива'}
+// Для карты — все города таблицы. Город, которого нет в списке, получает адрес-«заглушку» other.
+const MAP_CITY: Record<string, string> = {
+  'Ташкент': 'tashkent', 'Самарканд': 'samarkand', 'Бухара': 'bukhara', 'Хива': 'khiva', 'Каракалпакстан': 'karakalpakstan',
+  'Термез': 'termez', 'Фергана': 'fergana', 'Коканд': 'kokand', 'Маргилан': 'margilan',
+}
+const num = (v: unknown) => (typeof v === 'number' && isFinite(v) && v !== 0 ? v : null)
+const geo = (p: Place) => {
+  const branches = (p.branches || []).filter((b) => num(b.lat) !== null && num(b.lng) !== null).map((b) => ({name: clip(b.name, 120), lat: b.lat, lng: b.lng}))
+  return {lat: num(p.lat), lng: num(p.lng), branches}
+}
 const TTL = 600
 const json = (data: unknown, status = 200, cache = 0) =>
   new Response(JSON.stringify(data), {
@@ -33,7 +48,7 @@ export const onRequestGet = async ({request, env}: {request: Request; env: Env})
   const url = new URL(request.url)
   const slug = url.searchParams.get('city') || ''
   const city = CITY[slug]
-  if (!city) return json({error: 'unknown city'}, 400)
+  if (!city && slug !== 'all') return json({error: 'unknown city'}, 400)
 
   const cache = (caches as unknown as {default: Cache}).default
   const key = new Request(`${url.origin}/api/places?city=${slug}`)
@@ -43,15 +58,31 @@ export const onRequestGet = async ({request, env}: {request: Request; env: Env})
   } catch {
     // без кэша
   }
-  let places: Place[]
+  let all: Place[]
   try {
-    places = (await loadAll(env)).filter((p) => (p.city || 'Ташкент') === city)
+    all = await loadAll(env)
   } catch {
     return json({error: 'sheet unavailable'}, 502)
   }
-  const out = places.map(({id, name, description, category, link, location, photo, likes, dislikes}) => ({
-    id, city, name, description, category, link, location, photo: photo || '', likes: Number(likes) || 0, dislikes: Number(dislikes) || 0,
-  }))
+  let out: unknown[]
+  if (slug === 'all') {
+    // Карта: только места с точкой (своей или филиалами), гиды — не точки на карте.
+    out = all
+      .filter((p) => p.category !== 'Гиды')
+      .map((p) => ({p, g: geo(p)}))
+      .filter(({g}) => (g.lat !== null && g.lng !== null) || g.branches.length)
+      .map(({p, g}) => ({
+        id: p.id, city: p.city || 'Ташкент', citySlug: MAP_CITY[p.city || 'Ташкент'] || 'other', name: p.name, description: p.description,
+        category: p.category, link: p.link, photo: p.photo || '', likes: Number(p.likes) || 0, dislikes: Number(p.dislikes) || 0, ...g,
+      }))
+  } else {
+    out = all
+      .filter((p) => (p.city || 'Ташкент') === city)
+      .map((p) => ({
+        id: p.id, city, name: p.name, description: p.description, category: p.category, link: p.link, location: p.location,
+        photo: p.photo || '', likes: Number(p.likes) || 0, dislikes: Number(p.dislikes) || 0, ...geo(p),
+      }))
+  }
   const res = json({city: slug, updated: new Date().toISOString(), places: out}, 200, TTL)
   try {
     await cache.put(key, res.clone())

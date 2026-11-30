@@ -33,6 +33,8 @@ export const CATEGORIES: {ru: string; i: string; en: string; uz: string}[] = [
   {ru: 'Бары и ночная жизнь', i: '🍸', en: 'Bars & nightlife', uz: 'Barlar va tungi hayot'},
   {ru: 'Метро', i: '🚇', en: 'Metro', uz: 'Metro'},
   {ru: 'Мечети и святыни', i: '🕌', en: 'Mosques & shrines', uz: 'Masjidlar va ziyoratgohlar'},
+  {ru: 'Храмы и святыни', i: '🕌', en: 'Temples & shrines', uz: 'Ibodatxonalar va ziyoratgohlar'},
+  {ru: 'Мастерские', i: '🧵', en: 'Workshops', uz: 'Ustaxonalar'},
   {ru: 'Смотровые площадки', i: '🔭', en: 'Viewpoints', uz: 'Kuzatuv maydonchalari'},
   {ru: 'Театры и концерты', i: '🎭', en: 'Theatres & concerts', uz: 'Teatrlar va konsertlar'},
   {ru: 'Шопинг и сувениры', i: '🛍', en: 'Shopping & souvenirs', uz: 'Xarid va suvenirlar'},

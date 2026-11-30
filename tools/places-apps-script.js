@@ -34,6 +34,11 @@
  *   Текст и кнопка — на листе «Рассылка» (создаётся сам). Одно и то же сообщение человеку дважды не уходит:
  *   повторный запуск с тем же текстом только дошлёт тем, кому ещё не отправлено.
  *
+ * Координаты мест: меню «Бот» → «Координаты: взять из ссылок на карту». Для строк без широты берёт
+ *   короткую ссылку maps.app.goo.gl из «Локации», смотрит, куда она ведёт, и пишет широту/долготу.
+ *   Нет короткой ссылки — ищет по названию и городу (пометка «по названию — проверить»).
+ *   Точку далеко от города помечает «проверить». Уже заполненные строки не трогает.
+ *
  * Автодата: когда в листе «Места» у строки появляются ID и Название, а «Добавлено» пустое,
  * onEdit сам ставит сегодняшнюю дату. Работает сразу после сохранения скрипта — развёртывание не нужно.
  */
@@ -47,6 +52,7 @@ const QUIZ = 'Викторина'
 const QUIZ_STATS = 'Викторина: статистика'
 const QUIZ_TOP = 'Викторина: рейтинг'
 const MAILING = 'Рассылка'
+const BRANCHES = 'Филиалы'
 const U_CHAT = 7 // лист «Пользователи»: столбец G — номер чата
 const U_MAIL = 10 // столбец J — какая рассылка дошла (H–I заняты сводкой)
 
@@ -61,8 +67,27 @@ function columns(sh) {
   return {
     id: find('ID'), city: find('Город'), name: find('Название'), description: find('Описание'), category: find('Категория'),
     link: find('Ссылка'), location: find('Локация'), photo: find('Фото'), likes: find('Лайки'), dislikes: find('Дизлайки'),
-    status: find('Статус'), added: find('Добавлено'),
+    status: find('Статус'), added: find('Добавлено'), lat: find('Широта'), lng: find('Долгота'),
   }
+}
+
+// Координата из ячейки: число или текст с запятой («41,31»). Пусто или мусор — null.
+function coord(v) {
+  const n = typeof v === 'number' ? v : Number(String(v).replace(',', '.').trim())
+  return v === '' || !isFinite(n) || n === 0 ? null : Math.round(n * 1e6) / 1e6
+}
+
+// Лист «Филиалы»: ID места | Филиал | Широта | Долгота | … → {ID: [{name, lat, lng}]}
+function branchesById(ss) {
+  const sh = ss.getSheetByName(BRANCHES)
+  const out = {}
+  if (!sh || sh.getLastRow() < 2) return out
+  sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach((r) => {
+    const id = String(r[0]).trim(), lat = coord(r[2]), lng = coord(r[3])
+    if (!id || lat === null || lng === null) return
+    ;(out[id] = out[id] || []).push({name: String(r[1]).trim(), lat, lng})
+  })
+  return out
 }
 
 function places(includeDrafts) {
@@ -70,6 +95,7 @@ function places(includeDrafts) {
   const sh = ss.getSheetByName(PLACES)
   const c = columns(sh)
   const rows = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues() : []
+  const branches = branchesById(ss)
   const list = []
   rows.forEach((r) => {
     const status = String(r[c.status - 1])
@@ -80,6 +106,8 @@ function places(includeDrafts) {
       id: String(r[c.id - 1]), city: c.city ? String(r[c.city - 1]) || 'Ташкент' : 'Ташкент', name: String(r[c.name - 1]), description: String(r[c.description - 1]),
       category: String(r[c.category - 1]), link: String(r[c.link - 1]), location: String(r[c.location - 1]), photo: c.photo ? String(r[c.photo - 1]) : '',
       likes: Number(r[c.likes - 1]) || 0, dislikes: Number(r[c.dislikes - 1]) || 0, status,
+      lat: c.lat ? coord(r[c.lat - 1]) : null, lng: c.lng ? coord(r[c.lng - 1]) : null,
+      branches: branches[String(r[c.id - 1])] || [],
     })
   })
   const cs = ss.getSheetByName(CATS)
@@ -375,6 +403,8 @@ function onOpen() {
     .addItem('Рассылка: открыть лист', 'mailingOpen')
     .addItem('Рассылка: проверить на себе', 'mailingTest')
     .addItem('Рассылка: отправить всем', 'mailingSend')
+    .addSeparator()
+    .addItem('Координаты: взять из ссылок на карту', 'coordsFromLinks')
     .addToUi()
 }
 
@@ -498,4 +528,100 @@ function mailingSend() {
       left ? ' Не успели: ' + left + ' — запустите «отправить всем» ещё раз, продолжит с того же места.' : '')
   mailingSheet().getRange(6, 2).setValue(Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd.MM.yyyy HH:mm') + ' — ' + sum)
   ui.alert(sum)
+}
+
+// ——— Координаты мест из коротких ссылок Google Maps ———
+
+// Примерные центры городов и радиус (км), в котором ждём места этого города.
+const CITY_AREA = {
+  'Ташкент': [41.31, 69.28, 130], 'Самарканд': [39.65, 66.96, 80], 'Бухара': [39.77, 64.42, 130],
+  'Хива': [41.38, 60.36, 70], 'Каракалпакстан': [43.2, 59.0, 450], 'Термез': [37.22, 67.28, 90],
+  'Фергана': [40.38, 71.78, 70], 'Коканд': [40.53, 70.94, 80], 'Маргилан': [40.47, 71.72, 40],
+}
+
+function km(a, b, c, d) {
+  const r = Math.PI / 180
+  const x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2
+  return 12742 * Math.asin(Math.sqrt(x))
+}
+
+// Достаём координаты из адреса Google Maps: сначала точка места (!3d…!4d…), потом поиск/центр карты.
+function coordsIn(url) {
+  const u = decodeURIComponent(String(url))
+  const pats = [/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/, /\/search\/(-?\d+\.\d+),\s*\+?(-?\d+\.\d+)/,
+    /[?&](?:q|ll|query)=(-?\d+\.\d+),\s*\+?(-?\d+\.\d+)/, /@(-?\d+\.\d+),(-?\d+\.\d+)/]
+  for (const re of pats) {
+    const m = u.match(re)
+    if (m) return [Number(m[1]), Number(m[2])]
+  }
+  return null
+}
+
+function followShort(link) {
+  let url = link
+  for (let hop = 0; hop < 4; hop++) {
+    const got = coordsIn(url)
+    if (got && hop > 0) return got
+    if (!/^https:\/\/(maps\.app\.goo\.gl|goo\.gl|www\.google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)/.test(url)) return null
+    const r = UrlFetchApp.fetch(url, {followRedirects: false, muteHttpExceptions: true})
+    const loc = r.getHeaders()['Location'] || r.getHeaders()['location']
+    if (!loc) return null
+    url = loc
+  }
+  return coordsIn(url)
+}
+
+// Поиск точки по названию (встроенный геокодер Google в Apps Script). Только как запасной вариант.
+function geocodeName(name, city) {
+  const q = name.replace(/\s*\(.*?\)\s*/g, ' ').trim() + ', ' + city + ', Uzbekistan'
+  const res = Maps.newGeocoder().setRegion('uz').setLanguage('ru').geocode(q)
+  if (res.status !== 'OK' || !res.results.length) return null
+  const g = res.results[0]
+  if (g.types && g.types.indexOf('locality') >= 0) return null // нашёлся только город целиком
+  return [g.geometry.location.lat, g.geometry.location.lng]
+}
+
+function coordsFromLinks() {
+  const ui = SpreadsheetApp.getUi()
+  const sh = SpreadsheetApp.getActive().getSheetByName(PLACES)
+  const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String)
+  const col = (name) => head.findIndex((h) => h.indexOf(name) === 0) + 1
+  const c = columns(sh), lat = col('Широта'), lng = col('Долгота'), how = col('Координаты')
+  if (!lat || !lng || !how) return ui.alert('Нужны столбцы «Широта», «Долгота» и «Координаты: откуда» на листе «Места».')
+  const n = sh.getLastRow() - 1
+  const rows = sh.getRange(2, 1, n, sh.getLastColumn()).getValues()
+  const start = Date.now()
+  let done = 0, far = 0, none = 0, left = 0
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]
+    if (!r[c.id - 1] || !r[c.name - 1] || r[lat - 1] !== '') continue
+    if (/^Гиды/.test(String(r[c.category - 1]))) continue // гиды — не точки на карте
+    const link = String(r[c.location - 1] || '').trim()
+    const short = /^https:\/\/(maps\.app\.)?goo\.gl\//.test(link)
+    // «нужна ссылка» ставит человек: поиск по названию тут уже ошибся — ждём короткую ссылку
+    if (!short && /^нужна ссылка/.test(String(r[how - 1]))) continue
+    if (/^филиалы/.test(String(r[how - 1]))) continue // точки — на листе «Филиалы»
+    if (Date.now() - start > 5 * 60 * 1000) { left++; continue }
+    const city = String(r[c.city - 1])
+    let p = null, src = 'из ссылки'
+    if (short) {
+      try { p = followShort(link) } catch (e) {}
+      Utilities.sleep(400) // не чаще ~2 запросов в секунду
+    }
+    if (!p) { // нет короткой ссылки — ищем по названию и городу
+      try { p = geocodeName(String(r[c.name - 1]), city) } catch (e) {}
+      src = 'по названию — проверить'
+      Utilities.sleep(200)
+    }
+    if (!p) { none++; sh.getRange(i + 2, how).setValue('ссылка без координат'); continue }
+    const area = CITY_AREA[city]
+    const dist = area ? km(area[0], area[1], p[0], p[1]) : 0
+    const note = area && dist > area[2] ? 'проверить: ' + Math.round(dist) + ' км от города' : src
+    if (note !== 'из ссылки') far++
+    sh.getRange(i + 2, lat, 1, 2).setValues([[p[0], p[1]]])
+    sh.getRange(i + 2, how).setValue(note)
+    done++
+  }
+  ui.alert('Записано координат: ' + done + (far ? ' (из них проверить — ' + far + ': по названию или далеко от города)' : '') +
+    '. Не нашлось: ' + none + '.' + (left ? ' Не успели: ' + left + ' — запустите ещё раз.' : ''))
 }
