@@ -118,7 +118,7 @@ const T = {
   },
   quizChallenge: {en: '⚔️ A friend challenged you! Can you beat their score?', ru: '⚔️ Друг бросил вам вызов! Сможете набрать больше?', uz: "⚔️ Do'stingiz sizni bellashuvga chaqirdi!"},
   quizBtn: {en: '▶️ Start the quiz', ru: '▶️ Начать викторину', uz: '▶️ Viktorinani boshlash'},
-  map: {
+  mapIntro: {
     en: '🗺 <b>Map & nearby</b>\n\nAll places on one map. Tap «Where am I?» to see what is near you, how far it is on foot and how to get there. Your location stays on your phone.',
     ru: '🗺 <b>Карта и рядом</b>\n\nВсе места на одной карте. Нажмите «Где я?» — и увидите, что рядом, сколько идти пешком и как дойти. Геопозиция остаётся на вашем телефоне.',
     uz: "🗺 <b>Xarita va yaqin joylar</b>\n\nBarcha joylar bitta xaritada. Xarita hozircha rus tilida.",
@@ -427,7 +427,7 @@ async function openMap(env: Env, chat: number, l: Lang, place = '') {
   await tg(env, 'sendMessage', {
     chat_id: chat,
     parse_mode: 'HTML',
-    text: T.map[l],
+    text: T.mapIntro[l],
     reply_markup: {inline_keyboard: [[{text: T.mapBtn[l], web_app: {url: `${MAP_URL[l]}?${q}`}}]]},
   })
 }
