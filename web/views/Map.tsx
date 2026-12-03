@@ -1,4 +1,5 @@
 import PlacesMap, {type MapLang} from '@/components/PlacesMap'
+import {alt} from '@/lib/seo'
 
 // Карта мест и «Рядом»: welcome2.uz/map и welcome2.uz/ru/map (в Telegram — кнопка «🗺 Карта» в боте).
 // Узбекской версии пока нет, как и у викторины: тексты на UZ появятся после проверки носителем языка.
@@ -10,7 +11,7 @@ const META = {
 export const mapMeta = (lang: MapLang) => ({
   ...META[lang],
   openGraph: META[lang],
-  alternates: {languages: {en: '/map', ru: '/ru/map'}},
+  alternates: alt(lang, '/map', ['en', 'ru']),
 })
 
 export default function MapPage({lang}: {lang: MapLang}) {

@@ -1,10 +1,11 @@
 import Link from 'next/link'
+import {alt} from '@/lib/seo'
 import RouteForm from '@/components/RouteForm'
 import {getCities, getSettings, pad} from '@/lib/data'
 import {getGifts} from '@/lib/gifts'
 import {href, t, type Lang} from '@/lib/i18n'
 
-export const rewardMeta = (lang: Lang) => ({title: t(lang).reward.label, description: t(lang).reward.meta})
+export const rewardMeta = (lang: Lang) => ({title: t(lang).reward.label, description: t(lang).reward.meta, alternates: alt(lang, '/reward')})
 
 // Шаги получения подарка. tag — хештег проекта из настроек сайта (#welcome2uz).
 const STEPS: Record<Lang, (tag: string) => [string, string][]> = {

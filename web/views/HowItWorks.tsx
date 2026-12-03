@@ -1,8 +1,9 @@
 import Link from 'next/link'
+import {alt} from '@/lib/seo'
 import {getCities, getSettings, pad} from '@/lib/data'
 import {href, t, type Lang} from '@/lib/i18n'
 
-export const howMeta = (lang: Lang) => ({title: t(lang).nav.how})
+export const howMeta = (lang: Lang) => ({title: t(lang).nav.how, alternates: alt(lang, '/how-it-works')})
 
 export default async function HowItWorks({lang}: {lang: Lang}) {
   const d = t(lang).how

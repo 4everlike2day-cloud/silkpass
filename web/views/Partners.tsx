@@ -1,8 +1,9 @@
 import LeadForm from '@/components/LeadForm'
+import {alt} from '@/lib/seo'
 import {getCities} from '@/lib/data'
 import {t, type Lang} from '@/lib/i18n'
 
-export const partnersMeta = (lang: Lang) => ({title: t(lang).partners.label})
+export const partnersMeta = (lang: Lang) => ({title: t(lang).partners.label, alternates: alt(lang, '/partners')})
 
 export default async function Partners({lang}: {lang: Lang}) {
   const p = t(lang).partners

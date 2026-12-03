@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import {alt} from '@/lib/seo'
 import {notFound} from 'next/navigation'
 import Stamp from '@/components/Stamp'
 import {getAds, getCities, getCity, getDeals, getGuides, getPartners, pad} from '@/lib/data'
@@ -12,7 +13,7 @@ import {sanityImg} from '@/lib/img'
 export const cityParams = async () => (await getCities()).map((c) => ({city: c.slug}))
 export async function cityMeta(lang: Lang, slug: string) {
   const c = await getCity(slug, lang)
-  return c ? {title: `${c.nameUz} · ${c.name}`, description: c.intro} : {}
+  return c ? {title: `${c.nameUz} · ${c.name}`, description: c.intro, alternates: alt(lang, `/${slug}`)} : {}
 }
 
 export default async function CityPage({lang, slug}: {lang: Lang; slug: string}) {

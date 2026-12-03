@@ -1,4 +1,5 @@
 import Quiz, {type QuizLang} from '@/components/Quiz'
+import {alt} from '@/lib/seo'
 
 // Викторина «Насколько ты знаешь Узбекистан?»: welcome2.uz/quiz и welcome2.uz/ru/quiz.
 // Узбекской версии пока нет: вопросы на UZ появятся после проверки носителем языка.
@@ -10,7 +11,7 @@ const META = {
 export const quizMeta = (lang: QuizLang) => ({
   ...META[lang],
   openGraph: {...META[lang], images: [`/quiz/story/${lang}-tourist-10.jpg`]},
-  alternates: {languages: {en: '/quiz', ru: '/ru/quiz'}},
+  alternates: alt(lang, '/quiz', ['en', 'ru']),
 })
 
 export default function QuizPage({lang}: {lang: QuizLang}) {

@@ -1,8 +1,9 @@
 import Link from 'next/link'
+import {alt} from '@/lib/seo'
 import {getCities, getPartners, getSettings, pad} from '@/lib/data'
 import {formatPriceL, href, t, type Lang} from '@/lib/i18n'
 
-export const buyMeta = (lang: Lang) => ({title: t(lang).buy.label})
+export const buyMeta = (lang: Lang) => ({title: t(lang).buy.label, alternates: alt(lang, '/where-to-buy')})
 
 export default async function WhereToBuy({lang}: {lang: Lang}) {
   const d = t(lang)

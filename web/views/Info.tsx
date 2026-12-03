@@ -1,4 +1,5 @@
 import type {Lang} from '@/lib/i18n'
+import {alt} from '@/lib/seo'
 
 // «Полезное в дороге»: welcome2.uz/info. На эту страницу ведёт QR со стр. 37 паспорта («Transport, money, SIM, apps»).
 // Тексты статичные; ссылки проверены 09.11.2026. Цены и тарифы не пишем — они часто меняются.
@@ -137,7 +138,7 @@ const TX: Record<Lang, {label: string; title: string; lead: string; updated: str
   },
 }
 
-export const infoMeta = (lang: Lang) => ({title: `${TX[lang].title} · ${TX[lang].label}`, description: TX[lang].lead})
+export const infoMeta = (lang: Lang) => ({title: `${TX[lang].title} · ${TX[lang].label}`, description: TX[lang].lead, alternates: alt(lang, '/info')})
 
 export default function Info({lang}: {lang: Lang}) {
   const tx = TX[lang]

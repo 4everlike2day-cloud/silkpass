@@ -1,9 +1,10 @@
 import Link from 'next/link'
+import {alt} from '@/lib/seo'
 import {getSettings} from '@/lib/data'
 import {href, t, type Lang} from '@/lib/i18n'
 import {LEGAL, LEGAL_SLUGS, LEGAL_UPDATED, SELLER, type LegalSlug} from '@/lib/legal'
 
-export const legalMeta = (lang: Lang, slug: LegalSlug) => ({title: LEGAL[slug][lang].title, description: LEGAL[slug][lang].lede})
+export const legalMeta = (lang: Lang, slug: LegalSlug) => ({title: LEGAL[slug][lang].title, description: LEGAL[slug][lang].lede, alternates: alt(lang, `/${slug}`)})
 
 export default async function Legal({lang, slug}: {lang: Lang; slug: LegalSlug}) {
   const doc = LEGAL[slug][lang]

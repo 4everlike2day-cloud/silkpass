@@ -1,7 +1,8 @@
 import {getFaq, getSettings} from '@/lib/data'
+import {alt} from '@/lib/seo'
 import {t, type Lang} from '@/lib/i18n'
 
-export const faqMeta = (lang: Lang) => ({title: t(lang).faq.label})
+export const faqMeta = (lang: Lang) => ({title: t(lang).faq.label, alternates: alt(lang, '/faq')})
 
 export default async function Faq({lang}: {lang: Lang}) {
   const f = t(lang).faq

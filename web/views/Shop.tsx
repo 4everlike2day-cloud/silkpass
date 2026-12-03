@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import {alt, NOINDEX} from '@/lib/seo'
 import {notFound} from 'next/navigation'
 import ProductCard from '@/components/ProductCard'
 import AddToCart from '@/components/AddToCart'
@@ -16,7 +17,7 @@ function CategoryNav({cats, current, lang}: {cats: Category[]; current?: string;
   )
 }
 
-export const shopMeta = (lang: Lang) => ({title: t(lang).shop.label})
+export const shopMeta = (lang: Lang) => ({title: t(lang).shop.label, alternates: alt(lang, '/shop')})
 
 export async function Shop({lang}: {lang: Lang}) {
   const s = t(lang).shop
@@ -47,7 +48,8 @@ export async function Shop({lang}: {lang: Lang}) {
 export const categoryParams = async () => (await getCategories()).map((c) => ({category: c.slug}))
 export async function categoryMeta(lang: Lang, category: string) {
   const c = (await getCategories(lang)).find((x) => x.slug === category)
-  return c ? {title: `${c.title} · ${t(lang).shop.label}`} : {}
+  // Пока магазин не запущен, категории и карточки скрыты от поиска (NOINDEX). Перед запуском убрать.
+  return c ? {title: `${c.title} · ${t(lang).shop.label}`, robots: NOINDEX} : {robots: NOINDEX}
 }
 
 export async function CategoryPage({lang, category}: {lang: Lang; category: string}) {
@@ -72,7 +74,7 @@ export async function CategoryPage({lang, category}: {lang: Lang; category: stri
 export const productParams = async () => (await getProducts()).map((p) => ({slug: p.slug}))
 export async function productMeta(lang: Lang, slug: string) {
   const p = (await getProducts(lang)).find((x) => x.slug === slug)
-  return p ? {title: p.title, description: p.description || undefined} : {}
+  return p ? {title: p.title, description: p.description || undefined, robots: NOINDEX} : {robots: NOINDEX}
 }
 
 export async function ProductPage({lang, slug}: {lang: Lang; slug: string}) {
